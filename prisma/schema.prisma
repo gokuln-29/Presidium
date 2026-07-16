@@ -1,0 +1,555 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// Identity & Access
+// ─────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  SALES
+  EDITOR
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          UserRole  @default(SALES)
+
+  accounts Account[]
+  sessions Session[]
+
+  assignedQuotes  Quote[]        @relation("AssignedSales")
+  blogPosts       BlogPost[]
+  customerNotes   CustomerNote[]
+  activityLogs    ActivityLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─────────────────────────────────────────────
+// Catalog
+// ─────────────────────────────────────────────
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum StockStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+  MADE_TO_ORDER
+}
+
+enum ProductImageType {
+  MAIN
+  GALLERY
+  HOVER
+  BANNER
+  LIFESTYLE
+  PACKAGING
+  IMAGE_360
+}
+
+enum ProductAssetType {
+  VIDEO
+  DATASHEET_PDF
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String
+  slug        String     @unique
+  image       String?
+  description String?
+  sortOrder   Int        @default(0)
+  seoTitle       String?
+  seoDescription String?
+
+  parentId String?
+  parent   Category?  @relation("CategoryToSubcategory", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryToSubcategory")
+
+  products Product[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Brand {
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+  logo String?
+
+  products Product[]
+}
+
+model Industry {
+  id    String @id @default(cuid())
+  name  String
+  slug  String @unique
+  icon  String?
+  image String?
+
+  products  ProductIndustry[]
+  companies Company[]
+}
+
+model Tag {
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+
+  products ProductTag[]
+}
+
+model Product {
+  id    String @id @default(cuid())
+  name  String
+  sku   String @unique
+  slug  String @unique
+
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+  brandId    String?
+  brand      Brand?   @relation(fields: [brandId], references: [id])
+
+  shortDescription String?
+  longDescription  String? @db.Text
+  specifications   Json?
+  features         String[]
+  materials        String?
+  dimensions       String?
+  weight           String?
+  countryOfOrigin  String?
+  printingArea     String?
+  packaging        String?
+  deliveryTime     String?
+
+  stockStatus StockStatus @default(IN_STOCK)
+
+  unitPrice      Decimal @db.Decimal(10, 2)
+  moq            Int     @default(1)
+  discountPercent Decimal? @db.Decimal(5, 2)
+
+  status        ProductStatus @default(DRAFT)
+  isFeatured    Boolean       @default(false)
+  isNew         Boolean       @default(false)
+  isBestSeller  Boolean       @default(false)
+  sortOrder     Int           @default(0)
+
+  seoTitle       String?
+  seoDescription String?
+  metaKeywords   String?
+
+  industries ProductIndustry[]
+  tags       ProductTag[]
+  tierPrices TierPrice[]
+  images     ProductImage[]
+  assets     ProductAsset[]
+  colorOptions ColorOption[]
+
+  quoteItems QuoteItem[]
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([status])
+}
+
+model ProductIndustry {
+  productId  String
+  industryId String
+
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  industry Industry @relation(fields: [industryId], references: [id], onDelete: Cascade)
+
+  @@id([productId, industryId])
+}
+
+model ProductTag {
+  productId String
+  tagId     String
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([productId, tagId])
+}
+
+model TierPrice {
+  id        String  @id @default(cuid())
+  productId String
+  minQty    Int
+  maxQty    Int?
+  price     Decimal? @db.Decimal(10, 2)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
+model ProductImage {
+  id        String           @id @default(cuid())
+  productId String
+  url       String
+  type      ProductImageType
+  sortOrder Int              @default(0)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
+model ProductAsset {
+  id        String           @id @default(cuid())
+  productId String
+  url       String
+  type      ProductAssetType
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model ColorOption {
+  id        String  @id @default(cuid())
+  productId String
+  name      String
+  swatchHex String?
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// Quotes & Orders
+// ─────────────────────────────────────────────
+
+enum QuoteStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum OrderStatus {
+  PROCESSING
+  CONFIRMED
+  IN_PRODUCTION
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+model Quote {
+  id          String      @id @default(cuid())
+  quoteNumber String      @unique
+  status      QuoteStatus @default(PENDING)
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  companyId  String?
+  company    Company? @relation(fields: [companyId], references: [id])
+
+  assignedSalesUserId String?
+  assignedSalesUser   User?   @relation("AssignedSales", fields: [assignedSalesUserId], references: [id])
+
+  requiredDeliveryDate DateTime?
+  notes                String?   @db.Text
+  logoUrl              String?
+  requirementFileUrl   String?
+  totalEstimate        Decimal?  @db.Decimal(12, 2)
+
+  activityLogs ActivityLog[]
+  quoteItems   QuoteItem[]
+  order        Order?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([customerId])
+}
+
+model QuoteItem {
+  id                String  @id @default(cuid())
+  quoteId           String
+  productId         String
+  quantity          Int
+  unitPriceSnapshot Decimal @db.Decimal(10, 2)
+  notes             String?
+
+  quote   Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+}
+
+model Order {
+  id          String        @id @default(cuid())
+  orderNumber String        @unique
+  quoteId     String?       @unique
+  quote       Quote?        @relation(fields: [quoteId], references: [id])
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  status         OrderStatus   @default(PROCESSING)
+  paymentStatus  PaymentStatus @default(UNPAID)
+  totalAmount    Decimal       @db.Decimal(12, 2)
+
+  items   OrderItem[]
+  invoice Invoice?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(10, 2)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+}
+
+model Invoice {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  invoiceNumber String   @unique
+  pdfUrl        String?
+  issuedAt      DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────────────────────
+// CRM
+// ─────────────────────────────────────────────
+
+model Company {
+  id         String    @id @default(cuid())
+  name       String
+  industryId String?
+  industry   Industry? @relation(fields: [industryId], references: [id])
+  country    String?
+  city       String?
+  website    String?
+
+  customers Customer[]
+  quotes    Quote[]
+
+  createdAt DateTime @default(now())
+}
+
+model Customer {
+  id             String  @id @default(cuid())
+  contactPerson  String
+  email          String  @unique
+  phone          String?
+  companyId      String?
+  company        Company? @relation(fields: [companyId], references: [id])
+
+  addresses Address[]
+  quotes    Quote[]
+  orders    Order[]
+  notes     CustomerNote[]
+  activity  ActivityLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Address {
+  id         String  @id @default(cuid())
+  customerId String
+  line1      String
+  line2      String?
+  city       String
+  country    String
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+}
+
+model CustomerNote {
+  id         String   @id @default(cuid())
+  customerId String
+  message    String   @db.Text
+  authorId   String
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  entityType String
+  entityId   String
+  message    String
+  authorId   String?
+  customerId String?
+  quoteId    String?
+
+  author   User?     @relation(fields: [authorId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+  quote    Quote?    @relation(fields: [quoteId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+}
+
+// ─────────────────────────────────────────────
+// Content
+// ─────────────────────────────────────────────
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model BlogCategory {
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+
+  posts BlogPost[]
+}
+
+model BlogPost {
+  id             String        @id @default(cuid())
+  title          String
+  slug           String        @unique
+  categoryId     String?
+  category       BlogCategory? @relation(fields: [categoryId], references: [id])
+  authorId       String
+  author         User          @relation(fields: [authorId], references: [id])
+  excerpt        String?
+  content        String        @db.Text
+  featuredImage  String?
+  status         ContentStatus @default(DRAFT)
+  seoTitle       String?
+  seoDescription String?
+  publishedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Testimonial {
+  id        String  @id @default(cuid())
+  name      String
+  company   String
+  role      String?
+  quote     String  @db.Text
+  avatar    String?
+  rating    Int     @default(5)
+  sortOrder Int     @default(0)
+}
+
+model GalleryImage {
+  id        String  @id @default(cuid())
+  url       String
+  caption   String?
+  category  String?
+  sortOrder Int     @default(0)
+}
+
+model FaqItem {
+  id        String @id @default(cuid())
+  question  String
+  answer    String @db.Text
+  sortOrder Int    @default(0)
+}
+
+model CmsSection {
+  id      String @id @default(cuid())
+  page    String
+  key     String
+  content Json
+
+  @@unique([page, key])
+}
+
+// ─────────────────────────────────────────────
+// System
+// ─────────────────────────────────────────────
+
+model Setting {
+  id                String  @id @default(cuid())
+  companyName       String?
+  logo              String?
+  whatsappNumber    String?
+  email             String?
+  smtpHost          String?
+  smtpPort          Int?
+  smtpUser          String?
+  smtpPassword      String?
+  googleAnalyticsId String?
+  metaPixelId       String?
+  gtmId             String?
+  defaultCurrency   String  @default("AED")
+  taxRate           Decimal @default(0) @db.Decimal(5, 2)
+  deliveryCharge    Decimal @default(0) @db.Decimal(10, 2)
+}
